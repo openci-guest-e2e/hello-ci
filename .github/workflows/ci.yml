@@ -1,13 +1,43 @@
-name: ci
-on:
-  pull_request:
-  push:
-    branches: [main]
+name: prep timing
+on: { push: { branches: [check/prep-timing] } }
+permissions: {}
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  t:
+    runs-on: openci-4vcpu
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - name: unit test
-        run: |
-          node -e "const add=(a,b)=>a+b; if (add(2,3)!==5) process.exit(1); console.log('1 test passed')"
+      - run: |
+          cat > /tmp/f.sh <<'EOS'
+          # Put into instabox-lockdown.sh of a diskWorkspace job right after its scratch is made: the image comes in while the machine is locked down. The seller can still
+          # write to it then, so nothing of it is used before prepare_disk (instabox-disk-job.sh), behind the intrusion check, has seen its sha256.
+          IMG=/var/lib/octest
+          fetch_part() {
+            local try
+            for try in 1 2; do
+              curl -fsSL -m 100 -r "$1-$2" 'https://proxy.openci.network/job-image/ubuntu-24.04-53729dce41e91e52.sqfs' | dd of="$IMG/image" bs=1M iflag=fullblock oflag=seek_bytes seek="$1" conv=notrunc status=none && [ "${PIPESTATUS[0]}" = 0 ] && return 0
+            done
+            return 1
+          }
+          fetch_image() {
+            local size part i parts=()
+            mkdir -p "$IMG" || return 1
+            size=$(curl -fsSL -m 20 --retry 2 -r 0-0 -D - -o /dev/null 'https://proxy.openci.network/job-image/ubuntu-24.04-53729dce41e91e52.sqfs' | tr -d '\r' | sed -nE 's#^content-range: bytes 0-0/([0-9]+)$#\1#Ip' | tail -n 1)
+            [ -n "$size" ] && : > "$IMG/image" || return 1
+            part=$((size / 4 + 1))
+            for i in 0 1 2 3; do fetch_part $((i * part)) $((i == 3 ? size - 1 : (i + 1) * part - 1)) & parts+=($!); done
+            for i in "${parts[@]}"; do wait "$i" || return 1; done
+          }
+          fetch_image > /dev/null 2>&1 &
+          fetched=$!
+
+          EOS
+          cat > /tmp/t.sh <<'EOS'
+          n() { date +%s.%N; }; d() { awk -v a="$2" -v b="$(n)" -v k="$1" 'BEGIN{printf "TIME %s %.1f\n",k,b-a}'; }
+          for r in 1 2; do rm -rf /var/lib/octest/image; t0=$(n); . /tmp/f.sh; wait $fetched; echo "rc $?"; d "fetch$r" $t0; done
+          t=$(n); echo "53729dce41e91e5250f481e2e30d88893311d85b4eb0cd31c947282eac4e655b  $IMG/image" | sha256sum -c -; d sha $t
+          mkdir -p $IMG/lower /mnt/u /mnt/j; t=$(n); mount -t squashfs -o loop,ro,nodev $IMG/image $IMG/lower && echo MOUNT_OK; d mount $t
+          mount -t tmpfs tmpfs /mnt/u; mkdir /mnt/u/up /mnt/u/wk; mount -t overlay overlay -o lowerdir=$IMG/lower,upperdir=/mnt/u/up,workdir=/mnt/u/wk /mnt/j && echo OVERLAY_OK
+          t=$(n); chroot /mnt/j /bin/bash -c 'git --version; node --version; python3 --version; gcc --version | head -1'; d tools-first $t
+          t=$(n); chroot /mnt/j /bin/bash -c 'git --version; node --version; python3 --version; gcc --version | head -1' > /dev/null; d tools-again $t
+          EOS
+          sudo bash /tmp/t.sh
