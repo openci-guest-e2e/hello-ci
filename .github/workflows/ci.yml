@@ -1,13 +1,12 @@
-name: ci
-on:
-  pull_request:
-  push:
-    branches: [main]
+name: billing check
+on: { push: { branches: [check/bill-686] } }
+permissions: {}
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  short:
+    runs-on: openci-2vcpu
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - name: unit test
-        run: |
-          node -e "const add=(a,b)=>a+b; if (add(2,3)!==5) process.exit(1); console.log('1 test passed')"
+      - run: |
+          echo "OS $(. /etc/os-release; echo $PRETTY_NAME) PID1 $(stat -c %u /proc/1) $(findmnt -no FSTYPE / ) NODE $(node --version)"
+          docker run --rm hello-world | grep "Hello from Docker"
+          sleep 15
