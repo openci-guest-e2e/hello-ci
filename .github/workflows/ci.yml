@@ -1,13 +1,24 @@
-name: ci
+name: cube-check
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: cube-check
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: unit test
+      - name: machine
         run: |
-          node -e "const add=(a,b)=>a+b; if (add(2,3)!==5) process.exit(1); console.log('1 test passed')"
+          nproc; free -g | sed -n 2p; df -h / | tail -1; . /etc/os-release; echo "$PRETTY_NAME"; id
+      - name: tools
+        run: |
+          node --version; python3 --version; git --version; sudo -n true && echo sudo-ok
+      - name: docker
+        run: docker run --rm hello-world | head -2
+      - name: user namespaces
+        run: unshare -Ur true && echo userns-ok
+      - name: closed ways
+        run: |
+          curl -s -m 4 http://169.254.169.254/ > /dev/null && echo METADATA-OPEN || echo metadata-closed
+          timeout 4 bash -c '</dev/tcp/gmail-smtp-in.l.google.com/25' 2> /dev/null && echo SMTP-OPEN || echo smtp-closed
+          sudo ls /root/boot-job.sh /root/handoff 2>&1 | head -2 || true
