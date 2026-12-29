@@ -1,0 +1,19 @@
+name: cube local
+on: { push: { branches: [check/cube-local] } }
+jobs:
+  check:
+    runs-on: cube-local
+    steps:
+      - uses: actions/checkout@v4
+      - name: facts
+        run: |
+          id; hostname; echo "HOME=$HOME PATH=$PATH"; env | grep -c JITCONFIG && exit 1 || true
+          sudo -n id -un; df -h . | tail -1; node -v; cat /etc/resolv.conf
+          cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns; unshare -Ur true && echo USERNS_OK
+          curl -s -m 5 http://169.254.169.254/ && exit 1 || echo META_BLOCKED
+          curl -s -m 60 -o /dev/null -w "%{http_code}\n" https://registry.npmjs.org/
+      - name: docker
+        run: |
+          docker version --format '{{.Server.Version}}'; docker info --format '{{.Driver}} {{.CgroupVersion}}'
+          echo hi > w.txt; docker run --rm -v "$PWD:/w" alpine:3.20 sh -c 'cat /w/w.txt; wget -q -T 60 -O /dev/null https://example.com && echo NET_OK; wget -q -T 5 -O- http://169.254.169.254/ || echo META_BLOCKED'
+          docker run --rm --memory 64m --privileged alpine:3.20 true && echo PRIV_OK
